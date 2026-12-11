@@ -1159,12 +1159,20 @@ def run_word(jobs, tmpdir):
     except subprocess.TimeoutExpired:
         timed_out = True
         try:
-            for pid in open(pidf).read().split():
+            with open(pidf) as fh:
+                pids = fh.read().split()
+            for pid in pids:
                 subprocess.run(['taskkill', '/F', '/T', '/PID', pid], capture_output=True)
         except OSError:
             pass
         p.kill()
         out, err = p.communicate()
+    try:  # safety net: never leave the Word instance we started running
+        with open(pidf) as fh:
+            for pid in fh.read().split():
+                subprocess.run(['taskkill', '/F', '/PID', pid], capture_output=True)
+    except OSError:
+        pass
     res = {}
     for line in out.decode('utf-8', 'replace').splitlines():
         parts = line.strip().split('|', 2)
@@ -1262,7 +1270,8 @@ def main(argv=None):
     sig = hashlib.sha1(('%s|%s|%s|%s|%s|%s' % (VERSION, o.images, o.ascii, o.heur, o.comments, a.doc_engine)).encode()).hexdigest()[:10]
     mpath = os.path.join(o.outdir, '.doc2md-manifest.json')
     try:
-        manifest = json.load(open(mpath, encoding='utf-8'))
+        with open(mpath, encoding='utf-8') as fh:
+            manifest = json.load(fh)
     except (OSError, ValueError):
         manifest = {}
 
@@ -1319,7 +1328,10 @@ def main(argv=None):
                     elif a.doc_engine == 'word' or (a.doc_engine == 'auto' and r['kind'] != 'ole'):
                         raise Fail('Word conversion failed: %s' % detail)
                     else:
-                        txt = antiword_md(r['data'], tmpdir)
+                        try:
+                            txt = antiword_md(r['data'], tmpdir)
+                        except Fail as e:
+                            raise Fail('%santiword: %s' % ('Word: %s; ' % detail[:160] if word else '', e))
                         words = len(txt.split())
                         info = dict(words=words, tokens=int(est_tokens(txt)), H=0, T=0, L=0, I=0,
                                     warn=['degraded: text only (antiword)' + ('' if a.doc_engine == 'antiword' else '; Word failed: %s' % detail[:80])])
@@ -1360,7 +1372,8 @@ def main(argv=None):
             md = r.get('md')
             if md is None:
                 try:
-                    md = open(r['out'], encoding='utf-8').read()
+                    with open(r['out'], encoding='utf-8') as fh:
+                        md = fh.read()
                 except OSError:
                     md = ''
             for k, lv, text, tok in outline_of(md):

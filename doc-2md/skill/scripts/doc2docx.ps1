@@ -41,11 +41,12 @@ try {
         } catch {
             Write-Output ("FAIL|$in|" + ($_.Exception.Message -replace '[\r\n|]+', ' ').Trim())
         } finally {
-            if ($doc) { try { $doc.Close(0) } catch {} ; [void][Runtime.InteropServices.Marshal]::ReleaseComObject($doc) }
+            # NB: Windows PowerShell 5.1 rejects Close(0)/Quit(0) on COM (needs [ref]); call them without arguments.
+            if ($doc) { try { $doc.Saved = $true; $doc.Close() } catch {} ; [void][Runtime.InteropServices.Marshal]::ReleaseComObject($doc) }
         }
     }
 } finally {
-    try { $word.Quit(0) } catch {}
+    try { $word.Quit() } catch {}
     [void][Runtime.InteropServices.Marshal]::ReleaseComObject($word)
     [GC]::Collect(); [GC]::WaitForPendingFinalizers()
 }
